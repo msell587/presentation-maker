@@ -5,6 +5,7 @@ import { mount, thumbnail } from "./slides.js";
 import { draftDeck, getKey, setKey } from "./ai.js";
 import { present } from "./present.js";
 import { offlineStatus } from "./offline.js";
+import { TEMPLATES, fromTemplate } from "./templates.js";
 
 const app = document.getElementById("app");
 let leave = null;       // cleanup of the current screen
@@ -69,6 +70,7 @@ async function home() {
       h("h1", {}, "My presentations"),
       h("div", { class: "actions" },
         button("✨ New with AI", () => go("#/new"), "primary"),
+        button("From a template", () => go("#/templates")),
         button("New blank", () => {
           const deck = { id: newId(), lang: "en", title: "My presentation",
             slides: ["title", "points", "end"].map(t => blankSlide(t)) };
@@ -79,7 +81,7 @@ async function home() {
     offlineStatus(),
     mine.length
       ? h("div", { class: "decks" }, mine.map(d => deckCard(d, render)))
-      : h("p", { class: "empty" }, "No presentations yet. Make one with “New with AI” or “New blank”, or open a saved one with “Load a backup”."),
+      : h("p", { class: "empty" }, "No presentations yet. Make one with “New with AI”, “From a template” or “New blank”, or open a saved one with “Load a backup”."),
     h("p", { class: "muted small" }, "Your presentations, photos and videos are saved only in this browser. Use Backup to keep a copy or move one to another device."));
 }
 
@@ -129,6 +131,23 @@ function newWithAI() {
   return h("main", { class: "page narrow" },
     h("header", {}, button("← Home", () => go("#/")), h("h1", {}, "New with AI")),
     form);
+}
+
+/* ---------------- templates ---------------- */
+function templates() {
+  const title = h("input", { type: "text", placeholder: "e.g. Walking on the line" });
+  const lang = h("select", {}, h("option", { value: "en" }, "English"), h("option", { value: "es" }, "Español"));
+  return h("main", { class: "page narrow" },
+    h("header", {}, button("← Home", () => go("#/")), h("h1", {}, "From a template")),
+    h("div", { class: "form" },
+      h("label", {}, "Title (you can leave it empty)", title),
+      h("label", {}, "Language of the slides", lang),
+      TEMPLATES.map(t => h("button", { type: "button", class: "template", onclick: () => {
+        const deck = fromTemplate(t.id, lang.value, title.value.trim());
+        store.saveDeck(deck);
+        go(`#/edit/${deck.id}`);
+      } }, h("strong", {}, t.name), h("span", { class: "muted" }, t.about))),
+      h("p", { class: "muted small" }, "Replace the words in [square brackets] before you present.")));
 }
 
 /* ---------------- editor ---------------- */
@@ -363,6 +382,7 @@ async function render() {
       return;
     }
     const view = screenName === "new" ? newWithAI()
+      : screenName === "templates" ? templates()
       : screenName === "edit" ? await editor(id, extra)
       : screenName === "notes" ? await notes(id)
       : await home();

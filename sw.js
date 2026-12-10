@@ -1,9 +1,9 @@
 // Keeps a copy of the app so it works without internet.
 // Presentations, photos and videos are kept separately, in the browser's own storage.
-const APP = "pm-app-v2";
+const APP = "pm-app-v3";
 const FILES = [
-  "./", "css/style.css", "icon.svg", "manifest.webmanifest",
-  "js/app.js", "js/ai.js", "js/deck.js", "js/dom.js", "js/offline.js", "js/pics.js", "js/present.js", "js/slides.js", "js/store.js",
+  "./", "css/style.css", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest",
+  "js/app.js", "js/ai.js", "js/deck.js", "js/dom.js", "js/offline.js", "js/pics.js", "js/present.js", "js/slides.js", "js/store.js", "js/templates.js",
 ];
 
 self.addEventListener("install", event => {

@@ -1,10 +1,13 @@
 {
   "name": "Presentation maker",
-  "short_name": "Presentations",
+  "short_name": "Slides",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
   "background_color": "#fdfdfc",
   "theme_color": "#fdfdfc",
-  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
 }

@@ -46,6 +46,7 @@ fieldset { display: flex; flex-direction: column; gap: 12px; margin: 0; padding:
 .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .form .checks label { flex-direction: row; align-items: center; gap: 6px; min-height: 36px; }
 .step-row { display: flex; flex-direction: column; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid var(--hair); }
+.template { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; text-align: left; }
 .status { min-height: 1.5em; }
 .status.error { color: #a33a30; }
 
