@@ -1,0 +1,10 @@
+{
+  "name": "Presentation maker",
+  "short_name": "Presentations",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "background_color": "#fdfdfc",
+  "theme_color": "#fdfdfc",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
