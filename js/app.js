@@ -1,5 +1,5 @@
 import { h } from "./dom.js";
-import { TYPES, PIC_CHOICES, blankSlide, newId, isMedia } from "./deck.js";
+import { TYPES, PIC_CHOICES, blankSlide, convertSlide, leftOut, newId, isMedia, isUnfinished } from "./deck.js";
 import * as store from "./store.js";
 import { mount, thumbnail } from "./slides.js";
 import { draftDeck, getKey, setKey } from "./ai.js";
@@ -11,6 +11,8 @@ const app = document.getElementById("app");
 let leave = null;       // cleanup of the current screen
 let inApp = false;      // has the user navigated inside the app?
 let renderCount = 0;
+// Undo steps for each presentation, kept until you go back to the home screen.
+const undoSteps = new Map();
 
 const go = hash => { location.hash = hash; };
 const back = () => (inApp ? history.back() : go("#/"));
@@ -42,10 +44,12 @@ function filePicker(accept, onFile) {
 /* ---------------- home ---------------- */
 function deckCard(deck, redraw) {
   const first = deck.slides[0];
+  const todo = deck.slides.filter(isUnfinished).length;
   return h("article", { class: "deck" },
     h("button", { type: "button", class: "plain", "aria-label": "Present " + deck.title, onclick: () => startPresenting(deck) }, thumbnail(first)),
     h("h3", {}, deck.title),
     h("p", { class: "muted" }, `${deck.slides.length} slides · ${deck.lang === "es" ? "Español" : "English"}`),
+    todo ? h("p", { class: "todo" }, todo === 1 ? "1 slide still needs filling in" : `${todo} slides still need filling in`) : null,
     h("div", { class: "actions" },
       button("▶ Present", () => startPresenting(deck), "primary"),
       button("Edit", () => go(`#/edit/${deck.id}`)),
@@ -64,6 +68,7 @@ async function home() {
     await store.importDeck(file);
     render();
   });
+  undoSteps.clear(); // photos only an undo step still needs are removed next
   store.cleanupMedia().catch(() => {});
   return h("main", { class: "page" },
     h("header", {},
@@ -159,35 +164,86 @@ async function editor(id, start) {
 
   const saved = h("span", { class: "muted small", role: "status" }, "Saved");
   const titleInput = h("input", { type: "text", class: "deck-title", value: deck.title, "aria-label": "Presentation title",
-    oninput: e => { deck.title = e.target.value; changed(); } });
+    oninput: e => { deck.title = e.target.value; changed(e.target); } });
   const list = h("ol", { class: "slide-list" });
   const stage = h("div", { class: "stage preview" });
   const form = h("div", { class: "form" });
+  const notice = h("div", { class: "notice", role: "status" });
 
-  function changed() {
+  /* undo: each step holds the presentation as it was before one change */
+  if (!undoSteps.has(deck.id)) undoSteps.set(deck.id, []);
+  const steps = undoSteps.get(deck.id);
+  const snapshot = () => JSON.stringify({ title: deck.title, slides: deck.slides });
+  let last = snapshot(), lastIndex = index, typingIn = null, typedAt = 0;
+  const undoButton = button("↶ Undo", () => undo());
+  undoButton.disabled = !steps.length;
+
+  // Typing in one box without a pause counts as a single change.
+  function remember(box) {
+    const now = snapshot();
+    if (now === last) return;
+    if (!(box && box === typingIn && Date.now() - typedAt < 1000)) {
+      steps.push({ before: last, at: lastIndex });
+      if (steps.length > 100) steps.shift();
+    }
+    last = now;
+    typingIn = box;
+    typedAt = Date.now();
+    undoButton.disabled = false;
+  }
+
+  function undo() {
+    const step = steps.pop();
+    if (!step) return;
+    Object.assign(deck, JSON.parse(step.before));
+    last = step.before;
+    typingIn = null;
+    titleInput.value = deck.title;
+    undoButton.disabled = !steps.length;
+    save();
+    select(Math.min(step.at, deck.slides.length - 1)); // show what came back
+  }
+
+  function save() {
     try {
       store.saveDeck(deck);
       saved.textContent = "Saved";
     } catch {
       saved.textContent = "Could not save: this browser's storage is full";
     }
+  }
+
+  function changed(box) {
+    remember(box);
+    save();
     clearTimeout(timer);
     timer = setTimeout(() => { drawPreview(); drawList(); }, 250);
   }
 
   const drawPreview = () => mount(stage, deck.slides[index]);
 
+  // Which slides would show something unfinished on the projector.
+  function drawNotice() {
+    const todo = deck.slides.flatMap((s, i) => (isUnfinished(s) ? [i] : []));
+    notice.hidden = !todo.length;
+    notice.replaceChildren(
+      h("p", {}, (todo.length === 1 ? "1 slide still needs" : `${todo.length} slides still need`) + " filling in: [blanks] or an empty video box."),
+      h("div", { class: "actions" }, todo.map(i => button("Slide " + (i + 1), () => select(i)))));
+  }
+
   function drawList() {
+    drawNotice();
     const scroll = [list.scrollLeft, list.scrollTop];
     list.replaceChildren(...deck.slides.map((s, i) => h("li", {},
       h("button", { type: "button", class: "plain" + (i === index ? " current" : ""), "aria-current": i === index ? "true" : null,
         onclick: () => select(i) },
-        h("span", { class: "num" }, String(i + 1)), thumbnail(s), h("span", { class: "name" }, s.title || TYPES[s.type])))));
+        h("span", { class: "num" + (isUnfinished(s) ? " unfinished" : "") }, String(i + 1)), thumbnail(s), h("span", { class: "name" }, s.title || TYPES[s.type])))));
     [list.scrollLeft, list.scrollTop] = scroll;
   }
 
   function select(i) {
-    index = i;
+    index = lastIndex = i;
+    typingIn = null;
     history.replaceState(null, "", `#/edit/${deck.id}/${index}`);
     drawList(); drawPreview(); drawForm();
     showCurrent();
@@ -215,10 +271,10 @@ async function editor(id, start) {
   /* form pieces */
   const field = (label, control) => h("label", {}, label, control);
   const text = (label, target, key, rows) => field(label, h(rows ? "textarea" : "input",
-    { rows, type: rows ? null : "text", value: target[key] || "", oninput: e => { target[key] = e.target.value; changed(); } }));
+    { rows, type: rows ? null : "text", value: target[key] || "", oninput: e => { target[key] = e.target.value; changed(e.target); } }));
   const lines = (label, target, key) => field(label + " (one per line)", h("textarea", {
     rows: Math.max(3, (target[key] || []).length + 1), value: (target[key] || []).join("\n"),
-    oninput: e => { target[key] = e.target.value.split("\n").filter(l => l.trim()); changed(); } }));
+    oninput: e => { target[key] = e.target.value.split("\n").filter(l => l.trim()); changed(e.target); } }));
   const select2 = (label, options, value, onchange) => field(label,
     h("select", { value, onchange: e => onchange(e.target.value) }, options.map(([v, t]) => h("option", { value: v }, t))));
   const colorField = target => select2("Colour", [["green", "Green"], ["orange", "Orange"]], target.color || "green",
@@ -286,17 +342,27 @@ async function editor(id, start) {
     end: s => [text("Subtitle", s, "subtitle"), picsField(s), upload(s, "src")],
   };
 
-  // Changing the type keeps the words: points, short items and steps carry over.
+  // Changing the type keeps the words. A converted slide remembers what it was made from,
+  // so until it is edited, other types are built from that and the first type comes back exactly.
+  const origins = new WeakMap();
+  const body = ({ title, notes, ...rest }) => JSON.stringify(rest);
+
   function changeType(type) {
     const old = deck.slides[index];
-    const words = old.points?.length ? old.points : old.chips?.length ? old.chips
-      : old.steps?.length ? old.steps.map(x => [x.h, x.t].filter(Boolean).join(": ")) : [];
-    const next = { ...blankSlide(type, deck.lang), title: old.title, notes: old.notes };
-    for (const k of ["src", "subtitle", "color", "label"]) if (old[k] && (k === "src" || k in next)) next[k] = old[k];
-    if (words.length) {
-      if ("points" in next) next.points = words;
-      if ("chips" in next) next.chips = words;
-      if ("steps" in next) next.steps = words.slice(0, 6).map((t, i) => ({ h: String(i + 1), t }));
+    const origin = origins.get(old);
+    const from = origin && origin.made === body(old) ? origin.from : old;
+    let next;
+    if (type === from.type) {
+      next = { ...structuredClone(from), title: old.title, notes: old.notes };
+    } else {
+      next = convertSlide(from, type, deck.lang);
+      const lost = leftOut(from, next, deck.lang);
+      if (lost.length) {
+        const shown = lost.slice(0, 6).map(w => "• " + (w.length > 60 ? w.slice(0, 60) + "…" : w));
+        if (lost.length > 6) shown.push(`…and ${lost.length - 6} more`);
+        if (!confirm(`“${TYPES[type]}” has no place for:\n\n${shown.join("\n")}\n\nChange the slide type anyway?`)) return drawForm();
+      }
+      origins.set(next, { from, made: body(next) });
     }
     deck.slides[index] = next;
     structural();
@@ -330,7 +396,15 @@ async function editor(id, start) {
       text("Speaker notes", s, "notes", 6));
   }
 
-  leave = () => clearTimeout(timer);
+  // Inside a text box, the browser's own undo handles these keys.
+  const undoKey = e => {
+    if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.key.toLowerCase() !== "z") return;
+    if (e.target.closest?.("input[type=text], textarea")) return;
+    e.preventDefault();
+    undo();
+  };
+  addEventListener("keydown", undoKey);
+  leave = () => { clearTimeout(timer); removeEventListener("keydown", undoKey); };
   const view = h("main", { class: "editor" },
     h("header", {},
       button("← Home", () => go("#/")),
@@ -339,9 +413,10 @@ async function editor(id, start) {
         button("▶ Present", () => startPresenting(deck, index), "primary"),
         button("Print notes", () => go(`#/notes/${deck.id}`)),
         button("Backup", run(() => store.exportDeck(deck)))),
+      undoButton,
       saved),
     h("nav", { "aria-label": "Slides" }, list),
-    h("section", { class: "work" }, stage, form));
+    h("section", { class: "work" }, notice, stage, form));
   // Wait until the editor is on the page before measuring it.
   setTimeout(() => { drawList(); drawPreview(); drawForm(); requestAnimationFrame(showCurrent); });
   return view;

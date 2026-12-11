@@ -57,6 +57,66 @@ export function normalizeDeck(raw) {
   };
 }
 
+/* ---- changing a slide's type ---- */
+
+// Every word on a slide, apart from its title and speaker notes.
+const slideWords = s => [
+  s.subtitle, s.footer, s.label, s.text, s.label2, s.tag, s.note,
+  ...(s.points || []), ...(s.chips || []),
+  ...(s.steps || []).flatMap(x => [x.h, x.t]),
+  ...[s.left, s.right].flatMap(c => (c ? [c.h, c.text, c.tag, ...(c.points || [])] : [])),
+].filter(w => w && w.trim());
+
+const slidePhotos = s => [s.src, s.pic, ...(s.pics || []), s.left?.pic, s.right?.pic].filter(isMedia);
+
+// The words that make up the body of a slide, as one list.
+function mainItems(s) {
+  const items = {
+    points: () => s.points,
+    media: () => s.points,
+    highlight: () => [s.text, ...(s.chips || [])],
+    steps: () => (s.steps || []).map(x => [x.h, x.t].filter(Boolean).join(": ")),
+    two: () => [s.left, s.right].flatMap(c => c.points || [c.text]),
+  }[s.type]?.() || [s.subtitle];
+  return items.filter(w => w && w.trim());
+}
+
+// Would the audience see something unfinished? A [blank] left from a template, or an empty video box.
+const BLANK = /\[[^[\]]+\]/;
+export const isUnfinished = s =>
+  [s.title || "", ...slideWords(s)].some(w => BLANK.test(w)) || (s.type === "media" && !s.src);
+
+export function convertSlide(old, type, lang) {
+  const next = { ...blankSlide(type, lang), title: old.title, notes: old.notes };
+  for (const k of ["subtitle", "footer", "color", "label", "label2", "tag", "note", "pic", "pics"]) {
+    if (old[k] && k in next) next[k] = old[k];
+  }
+  const [photo] = slidePhotos(old);
+  if (photo) next.src = photo;
+
+  const items = mainItems(old);
+  if (!items.length) return next;
+  if ("points" in next) next.points = items;
+  else if ("chips" in next) [next.text, ...next.chips] = items;
+  else if ("steps" in next) next.steps = items.slice(0, 6).map(t => ({ h: "", t }));
+  else if (type === "two") {
+    const half = Math.ceil(items.length / 2);
+    next.left.points = items.slice(0, half);
+    next.right.points = items.slice(half);
+  } else if (items.length === 1) next.subtitle = items[0];
+  return next;
+}
+
+// What the person added to `old` that `next` has no place for.
+export function leftOut(old, next, lang) {
+  const kept = slideWords(next);
+  const standard = slideWords(blankSlide(old.type, lang)); // not worth a warning
+  const words = slideWords(old).filter(w => !standard.includes(w) && !kept.some(k => k.includes(w)));
+  const photos = slidePhotos(next);
+  if (slidePhotos(old).some(p => !photos.includes(p))) words.push("A photo or video");
+  return words;
+}
+
 export function blankSlide(type, lang = "en") {
   const es = lang === "es";
   const t = (en, sp) => (es ? sp : en);

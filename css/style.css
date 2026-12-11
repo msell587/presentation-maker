@@ -74,6 +74,11 @@ fieldset { display: flex; flex-direction: column; gap: 12px; margin: 0; padding:
   .work { overflow: visible; padding-left: 14px; }
 }
 
+.todo, .notice p { color: var(--orange); }
+.notice { margin-bottom: 12px; }
+.notice .actions { margin-top: 6px; }
+.slide-list .num.unfinished { background: var(--orange); }
+
 /* ---------- the 16:9 box ---------- */
 .stage { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: var(--wall); }
 .thumb, .preview { border: 1px solid var(--hair); border-radius: 6px; }
